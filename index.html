@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>내 주차 위치 기록</title>
+  <!-- 사진 EXIF GPS 추출 라이브러리 -->
+  <script src="https://cdn.jsdelivr.net/npm/exifr/dist/lite.umd.js"></script>
+  <!-- URL 데이터 압축 라이브러리 -->
+  <script src="https://cdn.jsdelivr.net/npm/lz-string@1.5.0/libs/lz-string.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #181b22;
+      --border: #262b36;
+      --text: #f3f4f6;
+      --sub: #9ca3af;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --success: #10b981;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 20px 16px 48px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 480px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .badge {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.15);
+      color: #60a5fa;
+      font-weight: 600;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+
+    .label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--sub);
+      margin-bottom: 8px;
+    }
+
+    /* 사진 업로드 영역 */
+    .photo-box {
+      position: relative;
+      width: 100%;
+      min-height: 200px;
+      border: 1.5px dashed #374151;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      overflow: hidden;
+      background: #12151b;
+      transition: border-color 0.2s;
+    }
+    .photo-box:hover { border-color: var(--accent); }
+    .photo-box img {
+      width: 100%;
+      max-height: 320px;
+      object-fit: cover;
+      display: block;
+    }
+    .photo-placeholder {
+      text-align: center;
+      padding: 24px;
+      color: var(--sub);
+      font-size: 0.9rem;
+    }
+    .photo-placeholder span {
+      display: block;
+      font-size: 1.8rem;
+      margin-bottom: 6px;
+    }
+
+    input[type="file"] { display: none; }
+
+    input[type="text"], textarea {
+      width: 100%;
+      background: #12151b;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+    }
+    input[type="text"]:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+
+    .gps-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      padding: 10px 12px;
+      background: #12151b;
+      border-radius: 10px;
+      font-size: 0.82rem;
+    }
+    .gps-status { color: var(--sub); word-break: break-all; }
+    .gps-status.active { color: var(--success); font-weight: 500; }
+
+    .btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .btn-sub {
+      background: #232834;
+      color: var(--text);
+      padding: 7px 12px;
+      font-size: 0.8rem;
+      border-radius: 8px;
+      width: auto;
+      white-space: nowrap;
+    }
+
+    .btn-outline {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--sub);
+      margin-top: 10px;
+    }
+
+    /* 결과 링크 박스 */
+    .share-box {
+      display: none;
+      margin-top: 16px;
+    }
+    .share-box.show { display: block; }
+    .url-output {
+      width: 100%;
+      font-size: 0.78rem;
+      color: #93c5fd;
+      background: #0b0d11;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      word-break: break-all;
+      max-height: 90px;
+      overflow-y: auto;
+      margin-bottom: 10px;
+    }
+
+    /* 조회 모드 스타일 */
+    .view-location-title {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .view-time {
+      font-size: 0.82rem;
+      color: var(--sub);
+      margin-bottom: 14px;
+    }
+    .map-links {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .map-btn {
+      text-align: center;
+      text-decoration: none;
+      padding: 11px 6px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: #232834;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .map-btn:hover { border-color: var(--accent); }
+
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🅿️ 주차 위치 기록</h1>
+      <span class="badge" id="modeBadge">등록 모드</span>
+    </header>
+
+    <!-- 1. 등록 모드 화면 -->
+    <div id="createView">
+      <div class="card">
+        <label class="label">1. 주차 위치 사진 (기둥 번호, 주변 전경)</label>
+        <label class="photo-box" for="photoInput" id="photoBox">
+          <div class="photo-placeholder" id="photoPlaceholder">
+            <span>📷</span>
+            터치하여 사진 촬영 또는 앨범 선택<br />
+            <small style="color:#6b7280;">사진 속 GPS 위치 정보가 자동 추출됩니다</small>
+          </div>
+          <img id="previewImg" class="hidden" alt="주차 사진 미리보기" />
+        </label>
+        <input type="file" id="photoInput" accept="image/*" />
+
+        <div class="gps-row">
+          <div class="gps-status" id="gpsText">📍 사진 GPS 대기 중</div>
+          <button type="button" class="btn btn-sub" id="currentGpsBtn">현재 위치 사용</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="label" for="locationText">2. 위치 텍스트 / 층수·기둥 메모</label>
+        <input type="text" id="locationText" placeholder="예: 지하 3층 B-14 기둥 앞, 엘리베이터 옆" />
+      </div>
+
+      <button type="button" class="btn btn-primary" id="generateBtn">웹 링크로 주차 위치 저장하기</button>
+
+      <div class="card share-box" id="shareBox">
+        <label class="label">✅ 저장 완료! 아래 웹 링크로 언제든 확인할 수 있습니다</label>
+        <div class="url-output" id="generatedUrl"></div>
+        <button type="button" class="btn btn-primary" id="copyBtn">링크 복사하기</button>
+        <button type="button" class="btn btn-outline" id="openLinkBtn">저장된 페이지 바로 열기</button>
+      </div>
+    </div>
+
+    <!-- 2. 조회 모드 화면 (URL에 #d=... 데이터가 있을 때 자동 표시) -->
+    <div id="detailView" class="hidden">
+      <div class="card">
+        <div class="view-location-title" id="viewTitle"></div>
+        <div class="view-time" id="viewTime"></div>
+        <img id="viewImg" style="width:100%; border-radius:12px; margin-bottom:12px;" alt="저장된 주차 사진" />
+
+        <div class="gps-row" id="viewGpsBox">
+          <div class="gps-status active" id="viewCoords"></div>
+        </div>
+
+        <div class="map-links" id="mapLinks"></div>
+      </div>
+
+      <button type="button" class="btn btn-primary" id="detailCopyBtn" style="margin-bottom: 4px;">이 주차 기록 링크 복사하기</button>
+      <button type="button" class="btn btn-outline" id="newRecordBtn">+ 새 주차 위치 등록하기</button>
+    </div>
+  </div>
+
+  <script>
+    let currentLat = null;
+    let currentLng = null;
+    let compressedImageBase64 = "";
+
+    const photoInput = document.getElementById("photoInput");
+    const previewImg = document.getElementById("previewImg");
+    const photoPlaceholder = document.getElementById("photoPlaceholder");
+    const gpsText = document.getElementById("gpsText");
+    const currentGpsBtn = document.getElementById("currentGpsBtn");
+    const locationText = document.getElementById("locationText");
+    const generateBtn = document.getElementById("generateBtn");
+    const shareBox = document.getElementById("shareBox");
+    const generatedUrl = document.getElementById("generatedUrl");
+    const copyBtn = document.getElementById("copyBtn");
+    const openLinkBtn = document.getElementById("openLinkBtn");
+    const detailCopyBtn = document.getElementById("detailCopyBtn");
+
+    function getFormattedNow() {
+      const now = new Date();
+      return `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, "0")}.${String(
+        now.getDate()
+      ).padStart(2, "0")} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    }
+
+    // 1. 사진 선택 시 EXIF GPS 추출 + URL용 초경량 리사이징
+    photoInput.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      try {
+        const gps = await exifr.gps(file);
+        if (gps && gps.latitude && gps.longitude) {
+          setCoordinates(gps.latitude, gps.longitude, "사진 내 GPS 추출됨");
+        } else {
+          gpsText.textContent = "⚠️ 사진에 GPS 정보가 없습니다 (우측 버튼으로 현재 위치 입력 가능)";
+          gpsText.classList.remove("active");
+        }
+      } catch (err) {
+        gpsText.textContent = "⚠️ 위치 정보 읽기 실패";
+      }
+
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          const MAX_WIDTH = 460;
+          const scale = Math.min(1, MAX_WIDTH / img.width);
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          compressedImageBase64 = canvas.toDataURL("image/jpeg", 0.52);
+          previewImg.src = compressedImageBase64;
+          previewImg.classList.remove("hidden");
+          photoPlaceholder.classList.add("hidden");
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // 기기 현재 위치 가져오기
+    currentGpsBtn.addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        alert("이 브라우저에서는 위치 기능을 지원하지 않습니다.");
+        return;
+      }
+      gpsText.textContent = "📍 현재 위치 확인 중...";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setCoordinates(pos.coords.latitude, pos.coords.longitude, "현재 기기 GPS 적용됨");
+        },
+        () => {
+          gpsText.textContent = "❌ 위치 권한이 거부되었습니다.";
+        },
+        { enableHighAccuracy: true }
+      );
+    });
+
+    function setCoordinates(lat, lng, sourceLabel) {
+      currentLat = Number(lat.toFixed(6));
+      currentLng = Number(lng.toFixed(6));
+      gpsText.textContent = `📍 ${sourceLabel}: ${currentLat}, ${currentLng}`;
+      gpsText.classList.add("active");
+    }
+
+    // 2. 데이터를 URL 해시(#d=...)로 인코딩하여 링크 생성
+    generateBtn.addEventListener("click", () => {
+      const text = locationText.value.trim();
+      if (!text && !compressedImageBase64) {
+        alert("주차 사진이나 위치 텍스트 중 하나 이상을 입력해 주세요.");
+        return;
+      }
+
+      const payload = {
+        t: text || "주차 위치 기록",
+        lat: currentLat,
+        lng: currentLng,
+        img: compressedImageBase64,
+        ts: getFormattedNow()
+      };
+
+      const compressed = LZString.compressToEncodedURIComponent(JSON.stringify(payload));
+      const baseUrl = window.location.origin + window.location.pathname;
+      const finalUrl = `${baseUrl}#d=${compressed}`;
+
+      window.history.replaceState(null, "", `#d=${compressed}`);
+
+      generatedUrl.textContent = finalUrl;
+      shareBox.classList.add("show");
+    });
+
+    copyBtn.addEventListener("click", async () => {
+      const url = generatedUrl.textContent;
+      try {
+        await navigator.clipboard.writeText(url);
+        copyBtn.textContent = "복사 완료! 원하는 곳에 붙여넣으세요";
+        setTimeout(() => (copyBtn.textContent = "링크 복사하기"), 2500);
+      } catch {
+        alert("링크를 길게 눌러 복사해 주세요.");
+      }
+    });
+
+    detailCopyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        detailCopyBtn.textContent = "링크 복사 완료!";
+        setTimeout(() => (detailCopyBtn.textContent = "이 주차 기록 링크 복사하기"), 2500);
+      } catch {
+        alert("브라우저 상단 주소창을 눌러 링크를 복사해 주세요.");
+      }
+    });
+
+    openLinkBtn.addEventListener("click", () => {
+      renderFromHash();
+    });
+
+    // 3. URL 해시(#d=...)가 있으면 조회 모드로 렌더링
+    function renderFromHash() {
+      const hash = window.location.hash;
+      if (!hash || !hash.startsWith("#d=")) return;
+
+      try {
+        const encoded = hash.slice(3);
+        const jsonStr = LZString.decompressFromEncodedURIComponent(encoded);
+        if (!jsonStr) return;
+
+        const data = JSON.parse(jsonStr);
+
+        document.getElementById("createView").classList.add("hidden");
+        document.getElementById("detailView").classList.remove("hidden");
+        document.getElementById("modeBadge").textContent = "저장된 위치";
+
+        document.getElementById("viewTitle").textContent = data.t;
+        document.getElementById("viewTime").textContent = `등록 시각: ${data.ts || "-"}`;
+
+        const viewImg = document.getElementById("viewImg");
+        if (data.img) {
+          viewImg.src = data.img;
+          viewImg.classList.remove("hidden");
+        } else {
+          viewImg.classList.add("hidden");
+        }
+
+        const viewGpsBox = document.getElementById("viewGpsBox");
+        const mapLinks = document.getElementById("mapLinks");
+        mapLinks.innerHTML = "";
+
+        if (data.lat && data.lng) {
+          viewGpsBox.classList.remove("hidden");
+          document.getElementById("viewCoords").textContent = `📍 사진 좌표: ${data.lat}, ${data.lng}`;
+
+          const label = encodeURIComponent(data.t || "주차위치");
+          mapLinks.innerHTML = `
+            <a class="map-btn" target="_blank" href="https://map.naver.com/v5/?c=${data.lng},${data.lat},17,0,0,0,dh">네이버 지도</a>
+            <a class="map-btn" target="_blank" href="https://map.kakao.com/link/map/${label},${data.lat},${data.lng}">카카오맵</a>
+            <a class="map-btn" target="_blank" href="https://www.google.com/maps/search/?api=1&query=${data.lat},${data.lng}">구글 지도</a>
+          `;
+        } else {
+          viewGpsBox.classList.add("hidden");
+        }
+      } catch (e) {
+        console.error("데이터 파싱 오류:", e);
+      }
+    }
+
+    // 4. 아이폰 단축어 URL 파라미터(?t=...&lat=...&lng=...&img=...) 자동 수신 처리
+    function handleShortcutParams() {
+      const params = new URLSearchParams(window.location.search);
+      if (!params.has("t") && !params.has("img")) return;
+
+      const text = params.get("t") || "주차 위치 기록";
+      const lat = params.get("lat") ? Number(params.get("lat")) : null;
+      const lng = params.get("lng") ? Number(params.get("lng")) : null;
+      const rawImg = params.get("img");
+      const imgBase64 = rawImg
+        ? (rawImg.startsWith("data:image") ? rawImg : `data:image/jpeg;base64,${rawImg}`)
+        : "";
+
+      const payload = {
+        t: text,
+        lat,
+        lng,
+        img: imgBase64,
+        ts: getFormattedNow()
+      };
+
+      const compressed = LZString.compressToEncodedURIComponent(JSON.stringify(payload));
+      const baseUrl = window.location.origin + window.location.pathname;
+      const finalUrl = `${baseUrl}#d=${compressed}`;
+
+      // 주소창에서 긴 쿼리스트링(?t=...)을 지우고 압축 해시(#d=...)로 교체
+      window.history.replaceState(null, "", `#d=${compressed}`);
+      renderFromHash();
+
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(finalUrl).catch(() => {});
+      }
+    }
+
+    document.getElementById("newRecordBtn").addEventListener("click", () => {
+      window.location.href = window.location.origin + window.location.pathname;
+    });
+
+    window.addEventListener("hashchange", renderFromHash);
+    handleShortcutParams();
+    renderFromHash();
+  </script>
+</body>
+</html>
