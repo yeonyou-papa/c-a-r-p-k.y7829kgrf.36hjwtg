@@ -20,7 +20,6 @@
       --toss-blue-hover: #1b64da;
       --toss-blue-light: #e8f3ff;
       --toss-green: #00b476;
-      --toss-green-light: #e6f8f1;
       --toss-red: #f04452;
       --toss-red-light: #ffeeef;
     }
@@ -48,7 +47,6 @@
       max-width: 460px;
     }
 
-    /* 상단 헤더 */
     header {
       display: flex;
       justify-content: space-between;
@@ -92,7 +90,6 @@
       letter-spacing: -0.01em;
     }
 
-    /* 토스 스타일 화이트 카드 */
     .card {
       background: var(--card);
       border-radius: 24px;
@@ -109,7 +106,6 @@
       margin-bottom: 14px;
     }
 
-    /* 사진 업로드 영역 */
     .photo-box {
       position: relative;
       width: 100%;
@@ -133,7 +129,7 @@
 
     .photo-box img {
       width: 100%;
-      max-height: 320px;
+      max-height: 360px;
       object-fit: cover;
     }
 
@@ -169,7 +165,6 @@
 
     input[type="file"] { display: none; }
 
-    /* GPS 상태 바 */
     .gps-row {
       display: flex;
       justify-content: space-between;
@@ -194,7 +189,6 @@
       font-weight: 600;
     }
 
-    /* 인풋 필드 */
     input[type="text"] {
       width: 100%;
       background: var(--surface);
@@ -219,7 +213,6 @@
       border-color: var(--toss-blue);
     }
 
-    /* 토스 버튼 시스템 */
     .btn {
       width: 100%;
       padding: 16px;
@@ -280,7 +273,6 @@
       margin-top: 10px;
     }
 
-    /* 공유 결과 박스 */
     .share-box {
       display: none;
       margin-top: 14px;
@@ -311,7 +303,6 @@
       line-height: 1.4;
     }
 
-    /* 상세 조회 화면 */
     .view-location-title {
       font-size: 1.45rem;
       font-weight: 700;
@@ -357,7 +348,6 @@
       transform: scale(0.97);
     }
 
-    /* 이전 기록 보관함 (토스 리스트 카드) */
     .history-section {
       margin-top: 26px;
     }
@@ -520,7 +510,7 @@
           <div class="photo-placeholder" id="photoPlaceholder">
             <div class="camera-circle">📷</div>
             <div class="photo-placeholder-main">주차 기둥이나 주변 사진 찍기</div>
-            <div class="photo-placeholder-sub">사진 속 위치를 주소로 자동 변환해요</div>
+            <div class="photo-placeholder-sub">외부 서버 저장 없이 720p 화질로 기기와 링크에만 보관돼요</div>
           </div>
           <img id="previewImg" class="hidden" alt="" />
         </label>
@@ -627,15 +617,19 @@
     }
 
     function saveRecordToHistory(record) {
-      try {
-        const list = loadRecords();
-        const filtered = list.filter((item) => item.id !== record.id);
-        filtered.unshift(record);
-        const trimmed = filtered.slice(0, 30);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
-        renderHistoryList();
-      } catch (e) {
-        console.warn("로컬 스토리지 저장 한도 초과:", e);
+      let list = loadRecords().filter((item) => item.id !== record.id);
+      list.unshift(record);
+      list = list.slice(0, 20);
+
+      // 720p 사진 저장 시 브라우저 저장공간 한도(약 5MB) 초과 시 가장 오래된 항목부터 자동 정리 후 재시도
+      while (list.length > 0) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+          renderHistoryList();
+          return;
+        } catch {
+          list.pop();
+        }
       }
     }
 
@@ -788,6 +782,7 @@
       return `data:${mime};base64,${cleaned}`;
     }
 
+    // 웹 직접 업로드 시 720p(가로 720px) 해상도로 선명 압축
     photoInput.addEventListener("change", async (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -809,15 +804,17 @@
         const img = new Image();
         img.onload = () => {
           const canvas = document.createElement("canvas");
-          const MAX_WIDTH = 420;
+          const MAX_WIDTH = 720;
           const scale = Math.min(1, MAX_WIDTH / img.width);
           canvas.width = img.width * scale;
           canvas.height = img.height * scale;
 
           const ctx = canvas.getContext("2d");
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-          compressedImageBase64 = canvas.toDataURL("image/jpeg", 0.5);
+          compressedImageBase64 = canvas.toDataURL("image/jpeg", 0.42);
           previewImg.src = compressedImageBase64;
           previewImg.classList.remove("hidden");
           photoPlaceholder.classList.add("hidden");
