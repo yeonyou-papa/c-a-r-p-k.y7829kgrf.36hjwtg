@@ -186,7 +186,6 @@
       gap: 8px;
     }
 
-    /* 사용자 지정 이름 입력 박스 */
     .author-input-wrap {
       display: flex;
       align-items: center;
@@ -725,7 +724,6 @@
     let recordsCache = [];
     let currentRecord = null;
 
-    // 등록자 이름 입력 및 로컬 저장 초기화
     const authorNameInput = document.getElementById("authorNameInput");
     authorNameInput.value = localStorage.getItem(AUTHOR_STORAGE_KEY) || PRIMARY_AUTHOR;
     authorNameInput.addEventListener("input", () => {
@@ -863,7 +861,7 @@
       });
     }
 
-    function showRecordDetail(item) {
+    async function showRecordDetail(item) {
       currentRecord = item;
       document.getElementById("createView").classList.add("hidden");
       document.getElementById("detailView").classList.remove("hidden");
@@ -893,13 +891,28 @@
 
       if (item.lat && item.lng) {
         viewGpsBox.classList.remove("hidden");
-        viewCoords.textContent = `📍 ${item.address || `${item.lat}, ${item.lng}`}`;
         const label = encodeURIComponent(item.memo || "주차위치");
         mapLinks.innerHTML = `
           <a class="map-btn" target="_blank" href="https://map.naver.com/v5/?c=${item.lng},${item.lat},17,0,0,0,dh">네이버 지도</a>
           <a class="map-btn" target="_blank" href="https://map.kakao.com/link/map/${label},${item.lat},${item.lng}">카카오맵</a>
           <a class="map-btn" target="_blank" href="https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lng}">구글 지도</a>
         `;
+
+        if (item.address) {
+          viewCoords.textContent = `📍 ${item.address}`;
+        } else {
+          // 단축어 등으로 주소 없이 좌표만 올라온 경우 자동 한글 주소 변환 후 DB에도 저장
+          viewCoords.textContent = "📍 주소를 확인하고 있어요...";
+          const resolvedAddr = await reverseGeocodeKorean(item.lat, item.lng);
+          item.address = resolvedAddr;
+          viewCoords.textContent = `📍 ${resolvedAddr}`;
+          renderHistoryList();
+          await sb
+            .from("parking_records")
+            .update({ address: resolvedAddr })
+            .eq("id", item.id)
+            .eq("room_code", ROOM_CODE);
+        }
       } else if (item.address) {
         viewGpsBox.classList.remove("hidden");
         viewCoords.textContent = `📍 ${item.address}`;
